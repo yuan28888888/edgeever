@@ -371,7 +371,7 @@ export interface PluginTemplate {
 
 export type PluginEventMap = {
   "settings.changed": { key: string };
-  "note.created": { note: PluginNote; origin?: { kind: "template"; templateId: string } };
+  "note.created": { note: PluginNote };
   "note.updated": { note: PluginNote };
   "note.deleted": { noteId: string };
   "tag.changed": { previousName?: string; name?: string; deleted?: boolean };
