@@ -4,33 +4,29 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  login:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: probe
+      - name: login
         env:
           BASE: https://edgeever.yuan28888888.workers.dev
+          EE_PASS: ${{ secrets.EE_TMP_PASS }}
         run: |
           set -uo pipefail
-          echo "=== OPENAPI HEADERS ==="
-          curl -sS -m 25 -D /tmp/hdr.txt -o /tmp/o.raw "$BASE/api/openapi.json" || true
-          grep -iE "^content-type|^HTTP" /tmp/hdr.txt || true
-          echo "=== RAW SIZE ==="
-          wc -c /tmp/o.raw
-          echo "=== RAW FIRST 900 ==="
-          head -c 900 /tmp/o.raw
-          echo ""
-          echo "=== TOP LEVEL KEYS ==="
-          node -e '
-            const fs=require("fs");
-            const raw=fs.readFileSync("/tmp/o.raw","utf8");
-            try{ const j=JSON.parse(raw); console.log("JSON keys:",Object.keys(j).join(","));
-              if(j.paths) console.log("paths:",Object.keys(j.paths).length);
-            }catch(e){ console.log("not json:",e.message.slice(0,80)); }
-          '
-          echo "=== CANDIDATE ENDPOINTS (GET) ==="
-          for p in /api/auth/session /api/auth/me /api/session /api/auth/login /api/config /api/auth/status; do
-            code=$(curl -sS -m 15 -o /tmp/c.json -w "%{http_code}" "$BASE$p" || echo ERR)
-            echo "$p -> $code :: $(head -c 200 /tmp/c.json 2>/dev/null)"
-          done
+          BODY=$(node -e 'console.log(JSON.stringify({username:"admin",password:process.env.EE_PASS}))')
+          echo "=== LOGIN POST /api/v1/auth/login ==="
+          CODE=$(curl -sS -m 25 -c /tmp/cj.txt -D /tmp/lh.txt -o /tmp/lb.json -w "%{http_code}" \
+            -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" --data "$BODY" || echo ERR)
+          echo "status=$CODE"
+          echo "body=$(head -c 400 /tmp/lb.json)"
+          grep -icE "^set-cookie" /tmp/lh.txt | sed 's/^/set-cookie count=/'
+          echo "=== SESSION GET /api/v1/auth/session (with cookie) ==="
+          CODE2=$(curl -sS -m 25 -b /tmp/cj.txt -o /tmp/s.json -w "%{http_code}" "$BASE/api/v1/auth/session" || echo ERR)
+          echo "status=$CODE2"
+          echo "body=$(head -c 500 /tmp/s.json)"
+          echo "=== WRONG PASSWORD (negative control) ==="
+          BAD=$(node -e 'console.log(JSON.stringify({username:"admin",password:"definitely-wrong"}))')
+          CODE3=$(curl -sS -m 25 -o /tmp/b.json -w "%{http_code}" -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" --data "$BAD" || echo ERR)
+          echo "status=$CODE3"
+          echo "body=$(head -c 200 /tmp/b.json)"
