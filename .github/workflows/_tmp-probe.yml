@@ -13,29 +13,24 @@ jobs:
           BASE: https://edgeever.yuan28888888.workers.dev
         run: |
           set -uo pipefail
-          echo "=== HEALTH ==="
-          curl -sS -m 20 -o /tmp/h.json -w "status=%{http_code}\n" "$BASE/api/health" || true
-          echo "body: $(head -c 600 /tmp/h.json 2>/dev/null)"
-          echo "=== OPENAPI ==="
-          curl -sS -m 20 -o /tmp/o.json -w "status=%{http_code}\n" "$BASE/api/openapi.json" || true
+          echo "=== OPENAPI HEADERS ==="
+          curl -sS -m 25 -D /tmp/hdr.txt -o /tmp/o.raw "$BASE/api/openapi.json" || true
+          grep -iE "^content-type|^HTTP" /tmp/hdr.txt || true
+          echo "=== RAW SIZE ==="
+          wc -c /tmp/o.raw
+          echo "=== RAW FIRST 900 ==="
+          head -c 900 /tmp/o.raw
+          echo ""
+          echo "=== TOP LEVEL KEYS ==="
           node -e '
             const fs=require("fs");
-            try{
-              const j=JSON.parse(fs.readFileSync("/tmp/o.json","utf8"));
-              console.log("openapi:",j.openapi||j.swagger);
-              console.log("title:",(j.info||{}).title,"| version:",(j.info||{}).version);
-              const p=Object.keys(j.paths||{});
-              console.log("path count:",p.length);
-              console.log("AUTHPATHS "+p.filter(x=>/auth|login|session|signin|token/i.test(x)).join(" "));
-              for(const k of p.filter(x=>/login|signin/i.test(x))){
-                const m=j.paths[k];
-                for(const v of Object.keys(m)){
-                  const rb=(m[v]||{}).requestBody||{};
-                  console.log("SPEC "+v.toUpperCase()+" "+k+" body="+JSON.stringify((rb.content||{})).slice(0,600));
-                }
-              }
-            }catch(e){console.log("openapi parse failed:",e.message)}
+            const raw=fs.readFileSync("/tmp/o.raw","utf8");
+            try{ const j=JSON.parse(raw); console.log("JSON keys:",Object.keys(j).join(","));
+              if(j.paths) console.log("paths:",Object.keys(j.paths).length);
+            }catch(e){ console.log("not json:",e.message.slice(0,80)); }
           '
-          echo "=== UNAUTH CHECK ==="
-          curl -sS -m 20 -o /tmp/u.json -w "status=%{http_code}\n" "$BASE/api/memos" || true
-          echo "body: $(head -c 300 /tmp/u.json 2>/dev/null)"
+          echo "=== CANDIDATE ENDPOINTS (GET) ==="
+          for p in /api/auth/session /api/auth/me /api/session /api/auth/login /api/config /api/auth/status; do
+            code=$(curl -sS -m 15 -o /tmp/c.json -w "%{http_code}" "$BASE$p" || echo ERR)
+            echo "$p -> $code :: $(head -c 200 /tmp/c.json 2>/dev/null)"
+          done
