@@ -1,0 +1,41 @@
+name: _tmp_probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: probe
+        env:
+          BASE: https://edgeever.yuan28888888.workers.dev
+        run: |
+          set -uo pipefail
+          echo "=== HEALTH ==="
+          curl -sS -m 20 -o /tmp/h.json -w "status=%{http_code}\n" "$BASE/api/health" || true
+          echo "body: $(head -c 600 /tmp/h.json 2>/dev/null)"
+          echo "=== OPENAPI ==="
+          curl -sS -m 20 -o /tmp/o.json -w "status=%{http_code}\n" "$BASE/api/openapi.json" || true
+          node -e '
+            const fs=require("fs");
+            try{
+              const j=JSON.parse(fs.readFileSync("/tmp/o.json","utf8"));
+              console.log("openapi:",j.openapi||j.swagger);
+              console.log("title:",(j.info||{}).title,"| version:",(j.info||{}).version);
+              const p=Object.keys(j.paths||{});
+              console.log("path count:",p.length);
+              console.log("AUTHPATHS "+p.filter(x=>/auth|login|session|signin|token/i.test(x)).join(" "));
+              for(const k of p.filter(x=>/login|signin/i.test(x))){
+                const m=j.paths[k];
+                for(const v of Object.keys(m)){
+                  const rb=(m[v]||{}).requestBody||{};
+                  console.log("SPEC "+v.toUpperCase()+" "+k+" body="+JSON.stringify((rb.content||{})).slice(0,600));
+                }
+              }
+            }catch(e){console.log("openapi parse failed:",e.message)}
+          '
+          echo "=== UNAUTH CHECK ==="
+          curl -sS -m 20 -o /tmp/u.json -w "status=%{http_code}\n" "$BASE/api/memos" || true
+          echo "body: $(head -c 300 /tmp/u.json 2>/dev/null)"
